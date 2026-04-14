@@ -1,27 +1,30 @@
 # amazon-taxes
 
-Internal CLI tool replacing TaxJar. Pulls Amazon SP-API tax data, generates $0-return filing worksheets for 5 states (WA, NC, GA, OH, MN). Also functions as a Claude Code agent skill.
+Generic CLI tool that processes Amazon sales tax reports and generates per-state filing summaries. Supports manual CSV import from Seller Central and automated SP-API fetching. Also functions as a Claude Code agent skill.
 
 ## Tech Stack
 
 - Python 3.13 (managed via `uv`)
 - click — CLI framework
-- pandas — data processing (TSV report files)
+- pandas — data processing (normalized CSV report files)
 - rich — terminal table output
 - python-amazon-sp-api — Amazon Selling Partner API client
 - python-dotenv — credential management
 
 ## Project Structure
 
-```
+```text
 amazon_taxes/          # package source
   __init__.py
   cli.py              # click CLI entry point
   api.py              # SP-API report fetching (request, poll, download)
+  loaders.py          # CSV/TSV import and normalization
   aggregator.py       # pandas aggregation by state/period
-  models.py           # dataclasses for states, periods, filing config
+  config.py           # SP-API credential loading from .env
+  models.py           # dataclasses for periods, report schema
   output.py           # formatters (rich table, CSV)
-data/                 # cached SP-API report downloads (gitignored)
+SKILL.md              # Claude Code agent skill definition
+data/                 # cached report downloads (gitignored)
 docs/
   PRD.md              # product requirements
   roadmap.md          # phased implementation plan
@@ -32,17 +35,18 @@ tests/                # mirrors source structure
 ## Commands
 
 ```bash
-uv sync                                           # install deps
-uv run amazon-taxes report --quarter Q1-2026       # generate reports
-uv run amazon-taxes calendar                        # filing deadlines
-uv run amazon-taxes pull --quarter Q1-2026          # fetch SP-API data
-uv run pytest                                      # run tests
-uv add <package>                                   # add dependency
+uv sync                                                        # install deps
+uv run amazon-taxes import <file.csv> --quarter Q1-2026        # import Seller Central CSV
+uv run amazon-taxes pull --quarter Q1-2026                     # fetch SP-API data
+uv run amazon-taxes report --states WA,NC --quarter Q1-2026    # generate reports
+uv run pytest                                                  # run tests
+uv add <package>                                               # add dependency
 ```
 
 ## Environment Variables
 
-SP-API credentials in `.env` (see `.env.example`):
+SP-API credentials in `.env` (see `.env.example`). Only required for the `pull` command:
+
 - `SP_API_REFRESH_TOKEN`
 - `SP_API_LWA_APP_ID`
 - `SP_API_LWA_CLIENT_SECRET`
@@ -57,9 +61,9 @@ SP-API credentials in `.env` (see `.env.example`):
 - Prefer functions and dataclasses over classes
 - Keep modules small and focused (<200 lines)
 - Tests in `tests/` mirroring source structure
-- No database — pandas processes TSV files directly
-- Filing states hardcoded in `models.py` (5 states, changes rarely)
-- Reports cached in `data/` to avoid re-fetching from SP-API
+- No database — pandas processes normalized CSV files directly
+- Reports cached in `data/` as normalized CSV after import/pull
+- States are user-provided via `--states` flag, not hardcoded
 
 ## Key References
 
