@@ -1,8 +1,9 @@
-"""SP-API credential loading from environment variables."""
+"""SP-API credential loading and shared configuration."""
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -16,6 +17,19 @@ REQUIRED_CREDENTIALS = [
 ]
 
 DEFAULT_MARKETPLACE_ID = "ATVPDKIKX0DER"
+
+DATA_DIR = Path("data")
+
+
+def get_cache_path(period_str: str) -> Path:
+    """Return cache file path for a period's normalized CSV."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    return DATA_DIR / f"sales_tax_{period_str}.csv"
+
+
+def is_cached(period_str: str) -> bool:
+    """Check if cached normalized CSV exists for the given period."""
+    return get_cache_path(period_str).is_file()
 
 
 def load_credentials() -> dict[str, str]:

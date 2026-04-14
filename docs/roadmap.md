@@ -23,7 +23,7 @@
 - **Technical Boundary:** `amazon_taxes/` package — `cli.py`, `api.py`, `aggregator.py`, `models.py`, `output.py`. SP-API credential management via `.env` + `python-dotenv`. Data cached as TSV in `data/`. pandas for aggregation. click for CLI. CSV output formatter.
 - **Verification Criteria (Definition of Done):**
   - `amazon-taxes report --quarter Q1-2026` produces output with gross sales, marketplace-collected tax, and $0 tax owed per state
-  - `amazon-taxes report --quarter Q1-2026 --format csv` writes a CSV matching the PRD schema (`state,period,gross_sales,exempt_sales,taxable_sales,tax_collected_marketplace,tax_owed`)
+  - `amazon-taxes report --quarter Q1-2026 --format csv` writes a CSV matching the PRD schema (`state,period,gross_sales,mf_sales,taxable_sales,tax_collected_marketplace,tax_owed`)
   - Output numbers match TaxJar's report for the same period
   - SP-API credentials load from `.env` and fail with a clear error message if missing
   - Report data is cached in `data/` and subsequent runs work offline

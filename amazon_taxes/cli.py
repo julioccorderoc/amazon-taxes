@@ -9,10 +9,29 @@ import click
 
 from amazon_taxes import api, config, output
 from amazon_taxes.aggregator import build_report
+from amazon_taxes.config import get_cache_path
 from amazon_taxes.loaders import load_and_normalize
 from amazon_taxes.models import parse_period
 
-DATA_DIR = Path("data")
+
+def _resolve_period(
+    quarter: str | None,
+    year: str | None,
+    semi_annual: str | None,
+    month: str | None,
+) -> str:
+    """Validate and return the single provided period string."""
+    provided = [v for v in (quarter, year, semi_annual, month) if v is not None]
+    if len(provided) != 1:
+        raise click.UsageError(
+            "Provide exactly one of --quarter, --year, --semi-annual, or --month."
+        )
+    period_str = provided[0]
+    try:
+        parse_period(period_str)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="period") from exc
+    return period_str
 
 
 @click.group()
@@ -34,18 +53,7 @@ def import_cmd(
     month: str | None,
 ) -> None:
     """Import and normalize an Amazon tax report file."""
-    provided = [v for v in (quarter, year, semi_annual, month) if v is not None]
-    if len(provided) != 1:
-        raise click.UsageError(
-            "Provide exactly one of --quarter, --year, --semi-annual, or --month."
-        )
-
-    period_str: str = provided[0]
-
-    try:
-        parse_period(period_str)
-    except ValueError as exc:
-        raise click.BadParameter(str(exc), param_hint="period") from exc
+    period_str = _resolve_period(quarter, year, semi_annual, month)
 
     source = Path(file)
     click.echo(f"Reading {source.name}...")
@@ -53,8 +61,7 @@ def import_cmd(
     df = load_and_normalize(source)
     click.echo(f"Normalized {len(df)} order lines.")
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    dest = DATA_DIR / f"sales_tax_{period_str}.csv"
+    dest = get_cache_path(period_str)
     df.to_csv(dest, index=False)
     click.echo(f"Saved to {dest}")
 
@@ -83,28 +90,17 @@ def report(
     output_path: str | None,
 ) -> None:
     """Generate filing worksheet reports."""
-    provided = [v for v in (quarter, year, semi_annual, month) if v is not None]
-    if len(provided) != 1:
-        raise click.UsageError(
-            "Provide exactly one of --quarter, --year, --semi-annual, or --month."
-        )
-
-    period_str: str = provided[0]
-
-    try:
-        parse_period(period_str)
-    except ValueError as exc:
-        raise click.BadParameter(str(exc), param_hint="period") from exc
+    period_str = _resolve_period(quarter, year, semi_annual, month)
 
     state_list = [s.strip().upper() for s in states.split(",") if s.strip()]
     if not state_list:
         raise click.UsageError("--states must contain at least one state code.")
 
-    cache_path = DATA_DIR / f"sales_tax_{period_str}.csv"
+    cache_path = get_cache_path(period_str)
     if not cache_path.is_file():
         click.echo(
             f"No data cached for {period_str}. Run one of:\n"
-            f"  amazon-taxes import <file> --quarter {period_str}\n"
+            f"  amazon-taxes import <file> --quarter/--month/--year {period_str}\n"
             f"  amazon-taxes pull --quarter {period_str}",
             err=True,
         )

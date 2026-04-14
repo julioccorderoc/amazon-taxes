@@ -20,6 +20,8 @@ def format_table(df: pd.DataFrame, period_str: str) -> str:
 
     table.add_column("State", justify="left")
     table.add_column("Gross Sales", justify="right")
+    table.add_column("MF Sales", justify="right")
+    table.add_column("Taxable Sales", justify="right")
     table.add_column("Tax Collected\n(Marketplace)", justify="right")
     table.add_column("Tax Owed", justify="right")
 
@@ -27,6 +29,8 @@ def format_table(df: pd.DataFrame, period_str: str) -> str:
         table.add_row(
             row["state"],
             _fmt_currency(row["gross_sales"]),
+            _fmt_currency(row["mf_sales"]),
+            _fmt_currency(row["taxable_sales"]),
             _fmt_currency(row["tax_collected_marketplace"]),
             _fmt_currency(row["tax_owed"]),
         )
@@ -35,6 +39,8 @@ def format_table(df: pd.DataFrame, period_str: str) -> str:
     table.add_row(
         "TOTAL",
         _fmt_currency(df["gross_sales"].sum()),
+        _fmt_currency(df["mf_sales"].sum()),
+        _fmt_currency(df["taxable_sales"].sum()),
         _fmt_currency(df["tax_collected_marketplace"].sum()),
         _fmt_currency(df["tax_owed"].sum()),
     )
@@ -57,19 +63,15 @@ def format_csv(df: pd.DataFrame, period_str: str) -> str:
         "state",
         "period",
         "gross_sales",
-        "exempt_sales",
+        "mf_sales",
         "taxable_sales",
         "tax_collected_marketplace",
         "tax_owed",
     ]
     output = output[cols]
 
-    float_cols = [c for c in cols if c not in ("state", "period")]
-    for col in float_cols:
-        output[col] = output[col].map(lambda v: f"{v:.2f}")
-
     buf = io.StringIO()
-    output.to_csv(buf, index=False, lineterminator="\n")
+    output.to_csv(buf, index=False, lineterminator="\n", float_format="%.2f")
     return buf.getvalue()
 
 

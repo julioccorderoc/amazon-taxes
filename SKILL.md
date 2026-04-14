@@ -71,7 +71,7 @@ uv run amazon-taxes report --states WA --quarter Q1-2026 --format csv --output r
 ## Output formats
 
 - **Table (default):** Rich terminal table with gross sales, tax collected, and tax owed per state
-- **CSV:** Machine-readable output with columns: `state,period,gross_sales,exempt_sales,taxable_sales,tax_collected_marketplace,tax_owed`
+- **CSV:** Machine-readable output with columns: `state,period,gross_sales,mf_sales,taxable_sales,tax_collected_marketplace,tax_owed`
 
 ## Setup
 

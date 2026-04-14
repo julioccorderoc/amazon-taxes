@@ -124,7 +124,7 @@ All tax collected and remitted by Amazon as marketplace facilitator.
 ### CSV Export
 
 ```csv
-state,period,gross_sales,exempt_sales,taxable_sales,tax_collected_marketplace,tax_owed
+state,period,gross_sales,mf_sales,taxable_sales,tax_collected_marketplace,tax_owed
 WA,Q1-2026,42318.50,0.00,42318.50,4231.85,0.00
 NC,Q1-2026,18927.00,0.00,18927.00,1324.89,0.00
 ```
