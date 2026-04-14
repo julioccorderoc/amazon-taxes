@@ -73,7 +73,7 @@ def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     })
 
     grouped["order_date"] = pd.to_datetime(
-        grouped["order_date"].str.split("+").str[0]
+        grouped["order_date"].str.replace(r"[+-]\d{2}:\d{2}$", "", regex=True)
     )
 
     return grouped[NORMALIZED_COLUMNS]
@@ -83,7 +83,7 @@ def load_sp_api_tsv(tsv_path: Path) -> pd.DataFrame:
     """Normalize an SP-API GET_FLAT_FILE_SALES_TAX_DATA TSV."""
     df = pd.read_csv(tsv_path, sep="\t")
 
-    df["order-date"] = pd.to_datetime(df["order-date"])
+    df["order-date"] = pd.to_datetime(df["order-date"]).dt.normalize()
 
     for col in ("item-price", "shipping-price", "marketplace-facilitator-tax"):
         if col in df.columns:

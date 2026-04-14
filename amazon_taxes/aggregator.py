@@ -28,7 +28,7 @@ def filter_period(df: pd.DataFrame, period_str: str) -> pd.DataFrame:
     """Filter rows where order_date falls within the period range."""
     start, end = parse_period(period_str)
     start_ts = pd.Timestamp(start)
-    end_ts = pd.Timestamp(end)
+    end_ts = pd.Timestamp(end) + pd.Timedelta(days=1) - pd.Timedelta(nanoseconds=1)
     mask = (df["order_date"] >= start_ts) & (df["order_date"] <= end_ts)
     return df[mask].copy()
 
@@ -37,23 +37,41 @@ def aggregate_by_state(df: pd.DataFrame) -> pd.DataFrame:
     """Group by state and compute filing totals."""
     if df.empty:
         return pd.DataFrame(columns=[
-            "state", "gross_sales", "exempt_sales",
+            "state", "gross_sales", "mf_sales",
             "taxable_sales", "tax_collected_marketplace", "tax_owed",
         ])
+
+    # Split into marketplace-facilitated vs seller-collected sales
+    is_facilitator = df["tax_collection_model"] == "MarketplaceFacilitator"
 
     grouped = df.groupby("ship_to_state", as_index=False).agg(
         gross_sales=("gross_sales", "sum"),
         tax_collected_marketplace=("tax_collected_marketplace", "sum"),
     )
-    grouped["exempt_sales"] = 0.00
-    grouped["taxable_sales"] = grouped["gross_sales"]
-    grouped["tax_owed"] = 0.00
+
+    # Marketplace facilitator sales = those where Amazon collected tax on your behalf
+    mf = df[is_facilitator].groupby("ship_to_state", as_index=False).agg(
+        mf_sales=("gross_sales", "sum"),
+    )
+    grouped = grouped.merge(mf, on="ship_to_state", how="left")
+    grouped["mf_sales"] = grouped["mf_sales"].fillna(0.0)
+
+    # Taxable = gross minus marketplace facilitator sales (sales YOU owe tax on)
+    grouped["taxable_sales"] = grouped["gross_sales"] - grouped["mf_sales"]
+
+    # Tax owed = taxable sales that weren't covered by marketplace collection
+    # (For marketplace-only sellers this will be $0.00, but now it's computed, not assumed)
+    seller_collected = df[~is_facilitator].groupby("ship_to_state", as_index=False).agg(
+        seller_tax=("tax_collected_marketplace", "sum"),
+    )
+    grouped = grouped.merge(seller_collected, on="ship_to_state", how="left")
+    grouped["tax_owed"] = grouped["seller_tax"].fillna(0.0)
     grouped = grouped.rename(columns={"ship_to_state": "state"})
 
     return grouped[[
         "state",
         "gross_sales",
-        "exempt_sales",
+        "mf_sales",
         "taxable_sales",
         "tax_collected_marketplace",
         "tax_owed",
