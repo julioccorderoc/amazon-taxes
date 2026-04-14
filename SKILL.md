@@ -3,7 +3,7 @@ name: amazon-taxes
 description: Process Amazon sales tax reports and generate per-state filing summaries from Seller Central CSV or SP-API data.
 allowed-tools: Bash, Read
 user-invocable: true
-argument-hint: import report.csv --month 2026-03 | report --states WA,NC --quarter Q1-2026
+argument-hint: import report.csv --period 2026-03 | report --states WA,NC --period Q1-2026
 ---
 
 # amazon-taxes
@@ -19,15 +19,15 @@ CLI tool that processes Amazon sales tax reports and generates per-state filing 
 3. Import it:
 
 ```bash
-uv run amazon-taxes import <file.csv> --quarter Q1-2026
-uv run amazon-taxes import <file.csv> --month 2026-03
+uv run amazon-taxes import <file.csv> --period Q1-2026
+uv run amazon-taxes import <file.csv> --period 2026-03
 ```
 
 ### Option B: SP-API automated fetch (requires .env credentials)
 
 ```bash
-uv run amazon-taxes pull --quarter Q1-2026
-uv run amazon-taxes pull --quarter Q1-2026 --force   # re-download even if cached
+uv run amazon-taxes pull --period Q1-2026
+uv run amazon-taxes pull --period Q1-2026 --force   # re-download even if cached
 ```
 
 Data is normalized and cached to `data/`. Only re-pull with `--force` if you suspect stale data.
@@ -35,24 +35,21 @@ Data is normalized and cached to `data/`. Only re-pull with `--force` if you sus
 ## Generating reports
 
 ```bash
-uv run amazon-taxes report --states WA,NC --quarter Q1-2026
-uv run amazon-taxes report --states GA --year 2025
-uv run amazon-taxes report --states OH --semi-annual H1-2026
-uv run amazon-taxes report --states WA,NC,GA,OH,MN --month 2026-03
-uv run amazon-taxes report --states WA --quarter Q1-2026 --format csv
-uv run amazon-taxes report --states WA --quarter Q1-2026 --format csv --output report.csv
+uv run amazon-taxes report --states WA,NC --period Q1-2026
+uv run amazon-taxes report --states GA --period 2025
+uv run amazon-taxes report --states OH --period H1-2026
+uv run amazon-taxes report --states WA,NC,GA,OH,MN --period 2026-03
+uv run amazon-taxes report --states WA --period Q1-2026 --format csv
+uv run amazon-taxes report --states WA --period Q1-2026 --format csv --output report.csv
 ```
 
 **Required flags:**
 
 - `--states` — comma-separated state codes (e.g., `WA,NC,GA`)
 
-**Period flags (exactly one required):**
+**Period flag (required):**
 
-- `--quarter Q1-2026`
-- `--month 2026-03`
-- `--year 2025`
-- `--semi-annual H1-2026`
+- `--period` / `-p` — Accepts: `Q1-2026`, `2026-03`, `H1-2026`, `2025`
 
 **Output flags (optional):**
 
@@ -61,12 +58,7 @@ uv run amazon-taxes report --states WA --quarter Q1-2026 --format csv --output r
 
 ## Period formats
 
-| Flag             | Format        | Example    | Covers         |
-| ---------------- | ------------- | ---------- | -------------- |
-| `--quarter`      | `Q{1-4}-YYYY` | `Q1-2026`  | Jan-Mar 2026   |
-| `--month`        | `YYYY-MM`     | `2026-03`  | March 2026     |
-| `--year`         | `YYYY`        | `2025`     | Full year 2025 |
-| `--semi-annual`  | `H{1-2}-YYYY` | `H1-2026`  | Jan-Jun 2026   |
+`--period` accepts: `Q1-2026` (quarterly), `2026-03` (monthly), `H1-2026` (semi-annual), `2025` (annual).
 
 ## Output formats
 
