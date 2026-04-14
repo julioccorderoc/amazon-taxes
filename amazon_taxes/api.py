@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import gzip
+import io
 import time
+import urllib.request
 from pathlib import Path
 
 import click
@@ -8,26 +11,13 @@ from sp_api.api import ReportsV2
 from sp_api.base import Marketplaces
 from sp_api.base.reportTypes import ReportType
 
-from amazon_taxes.config import load_credentials
+from amazon_taxes.config import load_credentials, get_cache_path
 from amazon_taxes.loaders import load_sp_api_tsv
 from amazon_taxes.models import parse_period
-
-DATA_DIR = Path("data")
 
 _INITIAL_BACKOFF = 10
 _MAX_BACKOFF = 300
 _TIMEOUT = 1800
-
-
-def get_cache_path(period_str: str) -> Path:
-    """Return cache file path for a period's normalized CSV."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    return DATA_DIR / f"sales_tax_{period_str}.csv"
-
-
-def is_cached(period_str: str) -> bool:
-    """Check if cached normalized CSV exists for the given period."""
-    return get_cache_path(period_str).is_file()
 
 
 def _build_client(credentials: dict[str, str]) -> ReportsV2:
@@ -87,7 +77,24 @@ def fetch_report(period_str: str, force: bool = False) -> Path:
 
     click.echo("Downloading report document...")
     doc_response = client.get_report_document(document_id)
-    content = doc_response.payload.get("document", "")
+    payload = doc_response.payload
+
+    # Handle both inline content (older library) and URL-based download (newer library)
+    if payload.get("document"):
+        content = payload["document"]
+    elif payload.get("url"):
+        url = payload["url"]
+        click.echo(f"Downloading from URL...")
+        with urllib.request.urlopen(url) as resp:
+            raw_bytes = resp.read()
+        if payload.get("compressionAlgorithm") == "GZIP":
+            raw_bytes = gzip.decompress(raw_bytes)
+        content = raw_bytes.decode("utf-8")
+    else:
+        raise SystemExit(
+            "Report document response contains neither 'document' nor 'url'. "
+            f"Payload keys: {list(payload.keys())}"
+        )
 
     # Save raw TSV temporarily, normalize, then save as CSV
     cache_path.parent.mkdir(parents=True, exist_ok=True)
