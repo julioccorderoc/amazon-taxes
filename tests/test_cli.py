@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from click.testing import CliRunner
 
 from amazon_taxes.cli import app
@@ -19,6 +21,15 @@ class TestImportCommand:
         result = runner.invoke(app, ["import", "nonexistent.csv", "--month", "2026-03"])
         assert result.exit_code != 0
 
+    def test_import_success(self, tmp_path: Path, monkeypatch: object) -> None:
+        """Import command normalizes and saves a file."""
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
+        runner = CliRunner()
+        result = runner.invoke(app, ["import", str(fixture), "--quarter", "Q1-2026"])
+        assert result.exit_code == 0
+        assert (tmp_path / "data" / "sales_tax_Q1-2026.csv").is_file()
+
 
 class TestReportCommand:
     def test_report_requires_states(self) -> None:
@@ -29,6 +40,25 @@ class TestReportCommand:
     def test_report_requires_period(self) -> None:
         runner = CliRunner()
         result = runner.invoke(app, ["report", "--states", "WA"])
+        assert result.exit_code != 0
+
+    def test_report_success(self, tmp_path: Path, monkeypatch: object) -> None:
+        """Report command generates output from cached data."""
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        # First import to seed data
+        fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
+        runner = CliRunner()
+        runner.invoke(app, ["import", str(fixture), "--quarter", "Q1-2026"])
+        # Now run report
+        result = runner.invoke(app, ["report", "--states", "WA", "--quarter", "Q1-2026"])
+        assert result.exit_code == 0
+        assert "WA" in result.output
+
+    def test_report_missing_cache(self, tmp_path: Path, monkeypatch: object) -> None:
+        """Report shows helpful error when no cached data exists."""
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        runner = CliRunner()
+        result = runner.invoke(app, ["report", "--states", "WA", "--quarter", "Q1-2026"])
         assert result.exit_code != 0
 
 

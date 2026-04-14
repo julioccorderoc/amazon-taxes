@@ -54,6 +54,19 @@ class TestFilterPeriod:
         result = filter_period(normalized_csv_df, "Q2-2026")
         assert len(result) == 0
 
+    def test_last_day_with_time_component_included(self) -> None:
+        """Orders on the last day of a period with non-midnight time should be included."""
+        df = pd.DataFrame({
+            "order_id": ["TEST-001"],
+            "order_date": pd.to_datetime(["2026-03-31 14:23:00"]),
+            "ship_to_state": ["WA"],
+            "gross_sales": [100.0],
+            "tax_collected_marketplace": [10.0],
+            "tax_collection_model": ["MarketplaceFacilitator"],
+        })
+        result = filter_period(df, "Q1-2026")
+        assert len(result) == 1
+
 
 class TestAggregateByState:
     def test_groups_by_state(self, normalized_csv_df: pd.DataFrame) -> None:
@@ -69,9 +82,22 @@ class TestAggregateByState:
 
     def test_output_columns(self, normalized_csv_df: pd.DataFrame) -> None:
         result = aggregate_by_state(normalized_csv_df)
-        expected = ["state", "gross_sales", "exempt_sales", "taxable_sales",
+        expected = ["state", "gross_sales", "mf_sales", "taxable_sales",
                     "tax_collected_marketplace", "tax_owed"]
         assert list(result.columns) == expected
+
+    def test_mixed_tax_collection_model(self) -> None:
+        """Seller-collected orders produce non-zero tax_owed."""
+        df = pd.DataFrame({
+            "ship_to_state": ["WA", "WA"],
+            "gross_sales": [100.0, 50.0],
+            "tax_collected_marketplace": [10.0, 5.0],
+            "tax_collection_model": ["MarketplaceFacilitator", "SellerCollected"],
+        })
+        result = aggregate_by_state(df)
+        wa = result[result["state"] == "WA"].iloc[0]
+        assert wa["gross_sales"] == 150.0
+        assert wa["tax_owed"] == 5.0
 
     def test_empty_input(self) -> None:
         empty = pd.DataFrame(columns=[

@@ -14,7 +14,7 @@ def sample_report() -> pd.DataFrame:
     return pd.DataFrame({
         "state": ["WA", "NC"],
         "gross_sales": [105.99, 57.99],
-        "exempt_sales": [0.0, 0.0],
+        "mf_sales": [0.0, 0.0],
         "taxable_sales": [105.99, 57.99],
         "tax_collected_marketplace": [10.07, 4.06],
         "tax_owed": [0.0, 0.0],
@@ -26,7 +26,7 @@ class TestCsvOutput:
     def test_csv_column_headers(self, sample_report: pd.DataFrame) -> None:
         csv_str = format_csv(sample_report, "2026-03")
         header = csv_str.split("\n")[0]
-        assert header == "state,period,gross_sales,exempt_sales,taxable_sales,tax_collected_marketplace,tax_owed"
+        assert header == "state,period,gross_sales,mf_sales,taxable_sales,tax_collected_marketplace,tax_owed"
 
     def test_csv_values_formatted(self, sample_report: pd.DataFrame) -> None:
         csv_str = format_csv(sample_report, "2026-03")

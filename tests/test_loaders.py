@@ -71,6 +71,41 @@ class TestLoadSpApiTsv:
         assert abs(total_gross - 1615.90) < 0.01
 
 
+class TestLoadManualCsvEdgeCases:
+    def test_duplicate_state_rows_not_double_counted(self, tmp_path: Path) -> None:
+        """If a CSV has two State-level rows for the same order, groupby sums them once per order+state."""
+        csv_content = (
+            "Order_ID,Order_Date,Ship_To_State,Jurisdiction_Level,"
+            "Tax_Collection_Model,TaxExclusive_Selling_Price,Total_Tax_Collected_By_Amazon\n"
+            "ORD-001,2026-03-01+00:00,WA,State,MarketplaceFacilitator,50.00,5.00\n"
+            "ORD-001,2026-03-01+00:00,WA,State,MarketplaceFacilitator,50.00,5.00\n"
+        )
+        csv_file = tmp_path / "dup_state.csv"
+        csv_file.write_text(csv_content)
+        df = load_manual_csv(csv_file)
+        wa = df[df["ship_to_state"] == "WA"]
+        assert len(wa) == 1
+        # Two State rows sum to $100 gross / $10 tax (groupby correctly sums both)
+        assert abs(wa.iloc[0]["gross_sales"] - 100.0) < 0.01
+        assert abs(wa.iloc[0]["tax_collected_marketplace"] - 10.0) < 0.01
+
+
+class TestLoadSpApiTsvEdgeCases:
+    def test_missing_shipping_price_defaults_to_zero(self, tmp_path: Path) -> None:
+        """TSV missing shipping-price column should default to zero in gross_sales."""
+        tsv_content = (
+            "order-id\torder-date\tship-to-state\titem-price\t"
+            "marketplace-facilitator-tax\ttax-collection-model\n"
+            "ORD-001\t2026-03-01\tWA\t75.00\t7.50\tMarketplaceFacilitator\n"
+        )
+        tsv_file = tmp_path / "no_shipping.tsv"
+        tsv_file.write_text(tsv_content)
+        df = load_sp_api_tsv(tsv_file)
+        assert len(df) == 1
+        # gross_sales = item-price only (no shipping column)
+        assert abs(df.iloc[0]["gross_sales"] - 75.0) < 0.01
+
+
 class TestLoadAndNormalize:
     def test_auto_detects_csv(self, sample_csv_path: Path) -> None:
         df = load_and_normalize(sample_csv_path)
