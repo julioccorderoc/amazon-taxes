@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import gzip
-import io
 import time
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
-import click
 from sp_api.api import ReportsV2
 from sp_api.base import Marketplaces
 from sp_api.base.reportTypes import ReportType
@@ -14,6 +13,9 @@ from sp_api.base.reportTypes import ReportType
 from amazon_taxes.config import load_credentials, get_cache_path
 from amazon_taxes.loaders import load_sp_api_tsv
 from amazon_taxes.models import parse_period
+
+ProgressCallback = Callable[[str], None]
+_NOOP: ProgressCallback = lambda msg: None
 
 _INITIAL_BACKOFF = 10
 _MAX_BACKOFF = 300
@@ -32,32 +34,37 @@ def _build_client(credentials: dict[str, str]) -> ReportsV2:
     )
 
 
-def fetch_report(period_str: str, force: bool = False) -> Path:
-    """Fetch tax report from SP-API, cache as TSV, return path."""
+def fetch_report(
+    period_str: str,
+    force: bool = False,
+    *,
+    on_progress: ProgressCallback = _NOOP,
+) -> Path:
+    """Fetch tax report from SP-API, cache as CSV, return path."""
     cache_path = get_cache_path(period_str)
 
     if cache_path.is_file() and not force:
-        click.echo(f"Using cached report: {cache_path}")
+        on_progress(f"Using cached report: {cache_path}")
         return cache_path
 
     start_date, end_date = parse_period(period_str)
     credentials = load_credentials()
     client = _build_client(credentials)
 
-    click.echo(f"Requesting report for {period_str} ({start_date} to {end_date})...")
+    on_progress(f"Requesting report for {period_str} ({start_date} to {end_date})...")
     response = client.create_report(
         reportType=ReportType.GET_FLAT_FILE_SALES_TAX_DATA,
         dataStartTime=start_date.isoformat(),
         dataEndTime=end_date.isoformat(),
     )
     report_id = response.payload["reportId"]
-    click.echo(f"Report requested: {report_id}")
+    on_progress(f"Report requested: {report_id}")
 
     # Poll with exponential backoff
     backoff = _INITIAL_BACKOFF
     elapsed = 0
     while elapsed < _TIMEOUT:
-        click.echo(f"Polling report status (waited {elapsed}s)...")
+        on_progress(f"Polling report status (waited {elapsed}s)...")
         status_response = client.get_report(report_id)
         status = status_response.payload.get("processingStatus", "")
 
@@ -75,7 +82,7 @@ def fetch_report(period_str: str, force: bool = False) -> Path:
             f"Report {report_id} timed out after {_TIMEOUT}s"
         )
 
-    click.echo("Downloading report document...")
+    on_progress("Downloading report document...")
     doc_response = client.get_report_document(document_id)
     payload = doc_response.payload
 
@@ -84,7 +91,7 @@ def fetch_report(period_str: str, force: bool = False) -> Path:
         content = payload["document"]
     elif payload.get("url"):
         url = payload["url"]
-        click.echo(f"Downloading from URL...")
+        on_progress("Downloading from URL...")
         with urllib.request.urlopen(url) as resp:
             raw_bytes = resp.read()
         if payload.get("compressionAlgorithm") == "GZIP":
@@ -101,10 +108,10 @@ def fetch_report(period_str: str, force: bool = False) -> Path:
     raw_path = cache_path.with_suffix(".tsv")
     raw_path.write_text(content, encoding="utf-8")
 
-    click.echo("Normalizing report...")
+    on_progress("Normalizing report...")
     df = load_sp_api_tsv(raw_path)
     df.to_csv(cache_path, index=False)
     raw_path.unlink()
-    click.echo(f"Report saved to {cache_path} ({len(df)} order lines)")
+    on_progress(f"Report saved to {cache_path} ({len(df)} order lines)")
 
     return cache_path

@@ -14,11 +14,10 @@ class TestImportCommand:
         runner = CliRunner()
         result = runner.invoke(app, ["import", "fake.csv"])
         assert result.exit_code != 0
-        assert "exactly one" in result.output.lower() or result.exit_code == 2
 
     def test_import_rejects_nonexistent_file(self) -> None:
         runner = CliRunner()
-        result = runner.invoke(app, ["import", "nonexistent.csv", "--month", "2026-03"])
+        result = runner.invoke(app, ["import", "nonexistent.csv", "--period", "2026-03"])
         assert result.exit_code != 0
 
     def test_import_success(self, tmp_path: Path, monkeypatch: object) -> None:
@@ -26,15 +25,20 @@ class TestImportCommand:
         monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
         fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
         runner = CliRunner()
-        result = runner.invoke(app, ["import", str(fixture), "--quarter", "Q1-2026"])
+        result = runner.invoke(app, ["import", str(fixture), "--period", "Q1-2026"])
         assert result.exit_code == 0
         assert (tmp_path / "data" / "sales_tax_Q1-2026.csv").is_file()
+
+    def test_import_rejects_invalid_period(self) -> None:
+        runner = CliRunner()
+        result = runner.invoke(app, ["import", "fake.csv", "--period", "garbage"])
+        assert result.exit_code != 0
 
 
 class TestReportCommand:
     def test_report_requires_states(self) -> None:
         runner = CliRunner()
-        result = runner.invoke(app, ["report", "--quarter", "Q1-2026"])
+        result = runner.invoke(app, ["report", "--period", "Q1-2026"])
         assert result.exit_code != 0
 
     def test_report_requires_period(self) -> None:
@@ -48,9 +52,9 @@ class TestReportCommand:
         # First import to seed data
         fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
         runner = CliRunner()
-        runner.invoke(app, ["import", str(fixture), "--quarter", "Q1-2026"])
+        runner.invoke(app, ["import", str(fixture), "--period", "Q1-2026"])
         # Now run report
-        result = runner.invoke(app, ["report", "--states", "WA", "--quarter", "Q1-2026"])
+        result = runner.invoke(app, ["report", "--states", "WA", "--period", "Q1-2026"])
         assert result.exit_code == 0
         assert "WA" in result.output
 
@@ -58,12 +62,12 @@ class TestReportCommand:
         """Report shows helpful error when no cached data exists."""
         monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
         runner = CliRunner()
-        result = runner.invoke(app, ["report", "--states", "WA", "--quarter", "Q1-2026"])
+        result = runner.invoke(app, ["report", "--states", "WA", "--period", "Q1-2026"])
         assert result.exit_code != 0
 
 
 class TestPullCommand:
-    def test_pull_requires_quarter(self) -> None:
+    def test_pull_requires_period(self) -> None:
         runner = CliRunner()
         result = runner.invoke(app, ["pull"])
         assert result.exit_code != 0
