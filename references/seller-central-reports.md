@@ -81,17 +81,17 @@ We validated the tool against a TaxJar NC transaction export for Q1-2026 (941 tr
 
 Three factors, in order of impact:
 
-**1. Discount/promotion handling (fixable — see ACTIVE-PLAN.md)**
+#### 1. Discount/promotion handling (fixable — see ACTIVE-PLAN.md)
 
 The tool currently uses `TaxExclusive_Selling_Price` from Seller Central, which is the pre-discount list price. TaxJar subtracts Amazon promotions and coupons. 156 of 941 NC orders had promotions totaling $390.42 in discounts. Example: order `112-2184904-6831405` shows $34.11 in our tool but $0.00 in TaxJar (100% promotional order).
 
 **Fix:** Change `loaders.py` to use net-of-discount selling price instead of `TaxExclusive_Selling_Price`.
 
-**2. TaxJar-only transactions (not fixable via Seller Central CSV)**
+#### 2. TaxJar-only transactions (not fixable via Seller Central CSV)
 
 70 transactions (53 orders + 17 refunds, net $281.48) exist in TaxJar but not in any of the three Seller Central report types. These come from Amazon's SP-API transaction feed, which is a different data source than the downloadable CSVs. Getting SP-API access working would close this gap.
 
-**3. Date attribution on returns (by design, not a bug)**
+#### 3. Date attribution on returns (by design, not a bug)
 
 Seller Central uses the **original order date** for refunds/returns. A Q4-2025 order returned in Q1-2026 appears under its December order date and gets filtered out of Q1. TaxJar uses the **return processing date**, placing the same return in Q1. This shifts small amounts between periods but nets to zero over time.
 
