@@ -1,7 +1,30 @@
 [project]
 name = "amazon-taxes"
 version = "0.1.0"
-description = "Add your description here"
+description = "Internal CLI tool replacing TaxJar — pulls Amazon SP-API tax data, generates $0-return filing worksheets"
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "click>=8.1",
+    "pandas>=2.2",
+    "rich>=13.0",
+    "python-amazon-sp-api>=0.3",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+amazon-taxes = "amazon_taxes.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=7.1.0",
+]
