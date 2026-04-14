@@ -16,18 +16,21 @@ Generic CLI tool that processes Amazon sales tax reports and generates per-state
 ```text
 amazon_taxes/          # package source
   __init__.py
-  cli.py              # click CLI entry point
+  cli.py              # click CLI entry point (thin — delegates to pipeline)
+  pipeline.py         # TaxPipeline: unified ingest/report interface
   api.py              # SP-API report fetching (request, poll, download)
-  loaders.py          # CSV/TSV import and normalization
+  loaders.py          # CSV/TSV import, normalization, coerce_numeric()
   aggregator.py       # pandas aggregation by state/period
+  schema.py           # Col/TaxModel StrEnums, column lists (single source of truth)
   config.py           # SP-API credential loading from .env
-  models.py           # dataclasses for periods, report schema
+  models.py           # period parsing utilities
   output.py           # formatters (rich table, CSV)
 SKILL.md              # Claude Code agent skill definition
 data/                 # cached report downloads (gitignored)
 docs/
   PRD.md              # product requirements
   roadmap.md          # phased implementation plan
+  rfcs/               # 5 architecture improvement RFCs
   research/           # 11 background research documents
 tests/                # mirrors source structure
 ```
@@ -36,9 +39,9 @@ tests/                # mirrors source structure
 
 ```bash
 uv sync                                                        # install deps
-uv run amazon-taxes import <file.csv> --quarter Q1-2026        # import Seller Central CSV
-uv run amazon-taxes pull --quarter Q1-2026                     # fetch SP-API data
-uv run amazon-taxes report --states WA,NC --quarter Q1-2026    # generate reports
+uv run amazon-taxes import <file.csv> --period Q1-2026         # import Seller Central CSV
+uv run amazon-taxes pull --period Q1-2026                      # fetch SP-API data
+uv run amazon-taxes report --states WA,NC --period Q1-2026     # generate reports
 uv run pytest                                                  # run tests
 uv add <package>                                               # add dependency
 ```
