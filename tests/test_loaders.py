@@ -91,6 +91,36 @@ class TestLoadManualCsvEdgeCases:
         assert abs(wa.iloc[0]["tax_collected_marketplace"] - 10.0) < 0.01
 
 
+    def test_promo_amount_subtracted_from_gross_sales(self, tmp_path: Path) -> None:
+        """Promo_Amount_Basis (negative) reduces gross_sales."""
+        csv_content = (
+            "Order_ID,Order_Date,Ship_To_State,Jurisdiction_Level,"
+            "Tax_Collection_Model,TaxExclusive_Selling_Price,"
+            "Total_Tax_Collected_By_Amazon,Promo_Amount_Basis\n"
+            "ORD-001,2026-03-01+00:00,NC,State,MarketplaceFacilitator,100.00,7.25,-20.00\n"
+        )
+        csv_file = tmp_path / "promo.csv"
+        csv_file.write_text(csv_content)
+        df = load_manual_csv(csv_file)
+        nc = df[df["ship_to_state"] == "NC"]
+        assert len(nc) == 1
+        # gross_sales = 100.00 + (-20.00) = 80.00
+        assert abs(nc.iloc[0]["gross_sales"] - 80.0) < 0.01
+
+    def test_missing_promo_column_treated_as_zero(self, tmp_path: Path) -> None:
+        """CSV without Promo_Amount_Basis column should not affect gross_sales."""
+        csv_content = (
+            "Order_ID,Order_Date,Ship_To_State,Jurisdiction_Level,"
+            "Tax_Collection_Model,TaxExclusive_Selling_Price,"
+            "Total_Tax_Collected_By_Amazon\n"
+            "ORD-001,2026-03-01+00:00,WA,State,MarketplaceFacilitator,50.00,5.00\n"
+        )
+        csv_file = tmp_path / "no_promo_col.csv"
+        csv_file.write_text(csv_content)
+        df = load_manual_csv(csv_file)
+        assert abs(df.iloc[0]["gross_sales"] - 50.0) < 0.01
+
+
 class TestLoadSpApiTsvEdgeCases:
     def test_missing_shipping_price_defaults_to_zero(self, tmp_path: Path) -> None:
         """TSV missing shipping-price column should default to zero in gross_sales."""

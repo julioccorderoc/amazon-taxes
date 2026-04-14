@@ -86,13 +86,20 @@ def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     for col in ("TaxExclusive_Selling_Price", "Total_Tax_Collected_By_Amazon"):
         coerce_numeric(df, col, context="manual_csv")
 
-    # Group by order + state: sum selling price across OUR_PRICE + SHIPPING,
+    # Subtract promotions: Promo_Amount_Basis contains negative values (or NaN)
+    if "Promo_Amount_Basis" in df.columns:
+        coerce_numeric(df, "Promo_Amount_Basis", context="manual_csv")
+    else:
+        df["Promo_Amount_Basis"] = 0.0
+    df["_net_selling"] = df["TaxExclusive_Selling_Price"] + df["Promo_Amount_Basis"]
+
+    # Group by order + state: sum net selling price across OUR_PRICE + SHIPPING,
     # sum tax collected (appears on State-level rows)
     grouped = df.groupby(
         ["Order_ID", "Order_Date", "Ship_To_State", "Tax_Collection_Model"],
         as_index=False,
     ).agg(
-        gross_sales=("TaxExclusive_Selling_Price", "sum"),
+        gross_sales=("_net_selling", "sum"),
         tax_collected_marketplace=("Total_Tax_Collected_By_Amazon", "sum"),
     )
 
