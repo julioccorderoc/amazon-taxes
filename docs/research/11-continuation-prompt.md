@@ -1,4 +1,4 @@
-# Continuation Prompt for Amazon-Taxes Research
+# Continuation Prompt for amazon-taxes Research
 
 > Copy the prompt below into a new Claude Code session after you have the answers from your boss.
 
