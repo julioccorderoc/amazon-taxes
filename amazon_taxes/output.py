@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import io
 
-import click
 import pandas as pd
 from rich.console import Console
 from rich.table import Table
+
+from amazon_taxes.schema import Col, CSV_COLUMNS
 
 
 def _fmt_currency(value: float) -> str:
@@ -27,22 +28,22 @@ def format_table(df: pd.DataFrame, period_str: str) -> str:
 
     for _, row in df.iterrows():
         table.add_row(
-            row["state"],
-            _fmt_currency(row["gross_sales"]),
-            _fmt_currency(row["mf_sales"]),
-            _fmt_currency(row["taxable_sales"]),
-            _fmt_currency(row["tax_collected_marketplace"]),
-            _fmt_currency(row["tax_owed"]),
+            row[Col.STATE],
+            _fmt_currency(row[Col.GROSS_SALES]),
+            _fmt_currency(row[Col.MF_SALES]),
+            _fmt_currency(row[Col.TAXABLE_SALES]),
+            _fmt_currency(row[Col.TAX_COLLECTED_MF]),
+            _fmt_currency(row[Col.TAX_OWED]),
         )
 
     table.add_section()
     table.add_row(
         "TOTAL",
-        _fmt_currency(df["gross_sales"].sum()),
-        _fmt_currency(df["mf_sales"].sum()),
-        _fmt_currency(df["taxable_sales"].sum()),
-        _fmt_currency(df["tax_collected_marketplace"].sum()),
-        _fmt_currency(df["tax_owed"].sum()),
+        _fmt_currency(df[Col.GROSS_SALES].sum()),
+        _fmt_currency(df[Col.MF_SALES].sum()),
+        _fmt_currency(df[Col.TAXABLE_SALES].sum()),
+        _fmt_currency(df[Col.TAX_COLLECTED_MF].sum()),
+        _fmt_currency(df[Col.TAX_OWED].sum()),
     )
 
     buf = io.StringIO()
@@ -54,21 +55,12 @@ def format_table(df: pd.DataFrame, period_str: str) -> str:
 def format_csv(df: pd.DataFrame, period_str: str) -> str:
     """Format the aggregated DataFrame as CSV."""
     output = df.copy()
-    if "period" not in output.columns:
-        output.insert(1, "period", period_str)
+    if Col.PERIOD not in output.columns:
+        output.insert(1, Col.PERIOD, period_str)
     else:
-        output["period"] = period_str
+        output[Col.PERIOD] = period_str
 
-    cols = [
-        "state",
-        "period",
-        "gross_sales",
-        "mf_sales",
-        "taxable_sales",
-        "tax_collected_marketplace",
-        "tax_owed",
-    ]
-    output = output[cols]
+    output = output[CSV_COLUMNS]
 
     buf = io.StringIO()
     output.to_csv(buf, index=False, lineterminator="\n", float_format="%.2f")
@@ -81,4 +73,4 @@ def write_output(content: str, output_path: str | None = None) -> None:
         with open(output_path, "w") as f:
             f.write(content)
     else:
-        click.echo(content)
+        print(content, end="")

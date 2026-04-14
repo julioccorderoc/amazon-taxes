@@ -8,12 +8,13 @@ import pandas as pd
 import pytest
 
 from amazon_taxes.loaders import (
-    NORMALIZED_COLUMNS,
+    coerce_numeric,
     detect_format,
     load_and_normalize,
     load_manual_csv,
     load_sp_api_tsv,
 )
+from amazon_taxes.schema import NORMALIZED_COLUMNS
 
 
 class TestDetectFormat:
@@ -116,3 +117,30 @@ class TestLoadAndNormalize:
         df = load_and_normalize(sample_tsv_path)
         assert list(df.columns) == NORMALIZED_COLUMNS
         assert len(df) == 20
+
+
+class TestCoerceNumeric:
+    def test_clean_data_returns_zero_issues(self) -> None:
+        df = pd.DataFrame({"amount": [10.0, 20.0, 30.0]})
+        n = coerce_numeric(df, "amount")
+        assert n == 0
+        assert df["amount"].tolist() == [10.0, 20.0, 30.0]
+
+    def test_blank_values_are_legitimate_zeros(self) -> None:
+        df = pd.DataFrame({"amount": [10.0, "", None]})
+        n = coerce_numeric(df, "amount")
+        assert n == 0  # blanks are not warnings
+        assert df["amount"].tolist() == [10.0, 0.0, 0.0]
+
+    def test_unparseable_values_warn_and_count(self, caplog) -> None:
+        df = pd.DataFrame({"amount": ["10.00", "N/A", "$5.00"]})
+        with caplog.at_level("WARNING"):
+            n = coerce_numeric(df, "amount", context="test")
+        assert n == 2
+        assert df["amount"].tolist() == [10.0, 0.0, 0.0]
+        assert "could not be parsed" in caplog.text
+
+    def test_custom_fill_value(self) -> None:
+        df = pd.DataFrame({"amount": ["N/A"]})
+        coerce_numeric(df, "amount", fill=-1.0)
+        assert df["amount"].iloc[0] == -1.0

@@ -10,18 +10,49 @@ Both are normalized to:
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pandas as pd
 
-NORMALIZED_COLUMNS = [
-    "order_id",
-    "order_date",
-    "ship_to_state",
-    "gross_sales",
-    "tax_collected_marketplace",
-    "tax_collection_model",
-]
+from amazon_taxes.schema import Col, NORMALIZED_COLUMNS
+
+logger = logging.getLogger(__name__)
+
+
+def coerce_numeric(
+    df: pd.DataFrame,
+    column: str,
+    *,
+    fill: float = 0.0,
+    context: str = "",
+) -> int:
+    """Coerce a column to numeric, fill NaN, return count of coerced values.
+
+    Logs a warning for each non-empty value that couldn't be parsed.
+    Empty/blank values are treated as legitimate zeros (common in Amazon CSVs).
+    """
+    original = df[column].copy()
+    df[column] = pd.to_numeric(df[column], errors="coerce")
+
+    # Find values that became NaN but weren't originally empty/NaN
+    was_present = original.notna() & (original.astype(str).str.strip() != "")
+    became_nan = df[column].isna()
+    coerced_mask = was_present & became_nan
+
+    n_coerced = int(coerced_mask.sum())
+    if n_coerced > 0:
+        bad_rows = df.index[coerced_mask].tolist()[:5]
+        bad_vals = original[coerced_mask].head(5).tolist()
+        label = f"[{context}] " if context else ""
+        logger.warning(
+            "%s%d value(s) in '%s' could not be parsed as numeric "
+            "(rows %s, values: %s). Filled with %.2f.",
+            label, n_coerced, column, bad_rows, bad_vals, fill,
+        )
+
+    df[column] = df[column].fillna(fill)
+    return n_coerced
 
 
 def detect_format(path: Path) -> str:
@@ -42,7 +73,7 @@ def detect_format(path: Path) -> str:
 
 def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     """Normalize a Seller Central Combined Sales Tax Report CSV."""
-    df = pd.read_csv(csv_path)
+    df = pd.read_csv(csv_path, low_memory=False)
 
     # Drop fully empty rows (trailing blank lines)
     df = df.dropna(subset=["Order_ID"])
@@ -51,9 +82,9 @@ def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     # Keep only State-level jurisdiction rows (sub-state rows lack tax totals)
     df = df[df["Jurisdiction_Level"] == "State"].copy()
 
-    # Coerce numeric columns
+    # Coerce numeric columns (warns on unparseable non-empty values)
     for col in ("TaxExclusive_Selling_Price", "Total_Tax_Collected_By_Amazon"):
-        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+        coerce_numeric(df, col, context="manual_csv")
 
     # Group by order + state: sum selling price across OUR_PRICE + SHIPPING,
     # sum tax collected (appears on State-level rows)
@@ -66,10 +97,10 @@ def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     )
 
     grouped = grouped.rename(columns={
-        "Order_ID": "order_id",
-        "Order_Date": "order_date",
-        "Ship_To_State": "ship_to_state",
-        "Tax_Collection_Model": "tax_collection_model",
+        "Order_ID": Col.ORDER_ID,
+        "Order_Date": Col.ORDER_DATE,
+        "Ship_To_State": Col.SHIP_TO_STATE,
+        "Tax_Collection_Model": Col.TAX_COLLECTION_MODEL,
     })
 
     grouped["order_date"] = pd.to_datetime(
@@ -87,19 +118,19 @@ def load_sp_api_tsv(tsv_path: Path) -> pd.DataFrame:
 
     for col in ("item-price", "shipping-price", "marketplace-facilitator-tax"):
         if col in df.columns:
-            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0.0)
+            coerce_numeric(df, col, context="sp_api_tsv")
 
     item_price = df.get("item-price", pd.Series(0.0, index=df.index))
     shipping_price = df.get("shipping-price", pd.Series(0.0, index=df.index))
     mf_tax = df.get("marketplace-facilitator-tax", pd.Series(0.0, index=df.index))
 
     result = pd.DataFrame({
-        "order_id": df["order-id"],
-        "order_date": df["order-date"],
-        "ship_to_state": df["ship-to-state"],
-        "gross_sales": item_price + shipping_price,
-        "tax_collected_marketplace": mf_tax,
-        "tax_collection_model": df.get(
+        Col.ORDER_ID: df["order-id"],
+        Col.ORDER_DATE: df["order-date"],
+        Col.SHIP_TO_STATE: df["ship-to-state"],
+        Col.GROSS_SALES: item_price + shipping_price,
+        Col.TAX_COLLECTED_MF: mf_tax,
+        Col.TAX_COLLECTION_MODEL: df.get(
             "tax-collection-model",
             pd.Series("", index=df.index),
         ),
