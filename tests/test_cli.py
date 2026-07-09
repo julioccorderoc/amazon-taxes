@@ -86,6 +86,22 @@ class TestImportForce:
         assert "Saved" in result.output  # re-normalized, not cache-reused
 
 
+class TestImportDataErrors:
+    def test_no_state_rows_clean_error(self, tmp_path: Path, monkeypatch: object) -> None:
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        csv = tmp_path / "county.csv"
+        csv.write_text(
+            "Order_ID,Order_Date,Ship_To_State,Jurisdiction_Level,"
+            "Tax_Collection_Model,TaxExclusive_Selling_Price,Total_Tax_Collected_By_Amazon\n"
+            "c1,2026-02-01+00:00,WA,County,MarketplaceFacilitator,50,5\n"
+        )
+        runner = CliRunner()
+        result = runner.invoke(app, ["import", str(csv), "--period", "Q1-2026"])
+        assert result.exit_code != 0
+        assert "State-level" in result.stderr  # clean message, not a traceback
+        assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
 class TestReportReconciliation:
     def _seed(self, tmp_path: Path) -> CliRunner:
         fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"

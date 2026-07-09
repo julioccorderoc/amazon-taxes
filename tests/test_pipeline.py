@@ -50,6 +50,18 @@ class TestIngest:
         with pytest.raises(ValueError, match="No ReportFetcher"):
             pipeline.ingest("sp-api", "Q1-2026")
 
+    def test_ingest_empty_report_warns(self, tmp_path: Path) -> None:
+        """A report that normalizes to zero rows must warn, not look like success."""
+        header_only = tmp_path / "empty.tsv"
+        header_only.write_text(
+            "order-id\torder-date\tship-to-state\titem-price\t"
+            "marketplace-facilitator-tax\ttax-collection-model\n"
+        )
+        msgs: list[str] = []
+        pipeline = TaxPipeline(data_dir=tmp_path, on_progress=msgs.append)
+        pipeline.ingest(header_only, "Q1-2026")
+        assert any("WARNING" in m and "0" in m for m in msgs)
+
     def test_ingest_progress_callback(self, tmp_path: Path) -> None:
         fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
         msgs: list[str] = []

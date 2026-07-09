@@ -51,7 +51,11 @@ def app() -> None:
 def import_cmd(file: str, period: str, force: bool) -> None:
     """Import and normalize an Amazon tax report file."""
     pipeline = TaxPipeline(on_progress=click.echo)
-    path = pipeline.ingest(file, period, force=force)
+    try:
+        path = pipeline.ingest(file, period, force=force)
+    except ValueError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        sys.exit(1)
     click.echo(f"Saved to {path}")
 
 

@@ -215,6 +215,36 @@ class TestStateNormalizationOnIngest:
         assert df.iloc[0]["ship_to_state"] == "WA"
 
 
+class TestJurisdictionLevelRobustness:
+    """The State-level filter must tolerate casing/whitespace and fail loudly
+    (not silently emit an empty report) if it matches nothing."""
+
+    _HEADER = (
+        "Order_ID,Order_Date,Ship_To_State,Jurisdiction_Level,"
+        "Tax_Collection_Model,TaxExclusive_Selling_Price,Total_Tax_Collected_By_Amazon\n"
+    )
+
+    def test_case_and_whitespace_variants_kept(self, tmp_path: Path) -> None:
+        rows = (
+            "ORD-1,2026-03-01+00:00,WA,STATE,MarketplaceFacilitator,50.00,5.00\n"
+            "ORD-2,2026-03-01+00:00,NC, state ,MarketplaceFacilitator,30.00,2.00\n"
+        )
+        f = tmp_path / "jl.csv"
+        f.write_text(self._HEADER + rows)
+        df = load_manual_csv(f)
+        assert set(df["ship_to_state"]) == {"WA", "NC"}
+
+    def test_no_state_rows_raises(self, tmp_path: Path) -> None:
+        rows = (
+            "ORD-1,2026-03-01+00:00,WA,County,MarketplaceFacilitator,50.00,5.00\n"
+            "ORD-2,2026-03-01+00:00,NC,City,MarketplaceFacilitator,30.00,2.00\n"
+        )
+        f = tmp_path / "no_state.csv"
+        f.write_text(self._HEADER + rows)
+        with pytest.raises(ValueError, match="[Ss]tate-level"):
+            load_manual_csv(f)
+
+
 class TestBlankKeyRowsNotDropped:
     """Regression: groupby(dropna=True) silently deleted orders with a blank
     Tax_Collection_Model (seller-collected) or blank Ship_To_State."""
@@ -246,13 +276,41 @@ class TestCoerceNumeric:
         assert n == 0  # blanks are not warnings
         assert df["amount"].tolist() == [10.0, 0.0, 0.0]
 
-    def test_unparseable_values_warn_and_count(self, caplog) -> None:
-        df = pd.DataFrame({"amount": ["10.00", "N/A", "$5.00"]})
+    def test_genuine_garbage_warns_and_counts(self, caplog) -> None:
+        df = pd.DataFrame({"amount": ["10.00", "N/A", "oops"]})
         with caplog.at_level("WARNING"):
             n = coerce_numeric(df, "amount", context="test")
-        assert n == 2
+        assert n == 2  # N/A and oops are unparseable
         assert df["amount"].tolist() == [10.0, 0.0, 0.0]
         assert "could not be parsed" in caplog.text
+
+
+class TestCoerceNumericFormats:
+    """Common spreadsheet money formats must PARSE, not silently become 0.00."""
+
+    def test_thousands_separator(self) -> None:
+        df = pd.DataFrame({"amount": ["1,234.56"]})
+        n = coerce_numeric(df, "amount")
+        assert n == 0
+        assert abs(df["amount"].iloc[0] - 1234.56) < 0.001
+
+    def test_currency_symbol(self) -> None:
+        df = pd.DataFrame({"amount": ["$5.00"]})
+        n = coerce_numeric(df, "amount")
+        assert n == 0
+        assert abs(df["amount"].iloc[0] - 5.0) < 0.001
+
+    def test_accounting_negative(self) -> None:
+        df = pd.DataFrame({"amount": ["(20.00)"]})
+        n = coerce_numeric(df, "amount")
+        assert n == 0
+        assert abs(df["amount"].iloc[0] - (-20.0)) < 0.001
+
+    def test_combined_currency_thousands_negative(self) -> None:
+        df = pd.DataFrame({"amount": ["($1,234.56)"]})
+        n = coerce_numeric(df, "amount")
+        assert n == 0
+        assert abs(df["amount"].iloc[0] - (-1234.56)) < 0.001
 
     def test_custom_fill_value(self) -> None:
         df = pd.DataFrame({"amount": ["N/A"]})

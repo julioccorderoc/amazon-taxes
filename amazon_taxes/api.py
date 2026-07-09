@@ -22,7 +22,35 @@ _MAX_BACKOFF = 300
 _TIMEOUT = 1800
 
 
-def _build_client(credentials: dict[str, str]) -> ReportsV2:
+def _marketplace_for_id(
+    marketplace_id: str,
+    *,
+    on_progress: ProgressCallback = _NOOP,
+) -> Marketplaces:
+    """Resolve a configured marketplace id to a Marketplaces member.
+
+    Falls back to US with a visible warning rather than silently ignoring an
+    unrecognized SP_API_MARKETPLACE_ID.
+    """
+    for market in Marketplaces:
+        if getattr(market, "marketplace_id", None) == marketplace_id:
+            return market
+    on_progress(
+        f"WARNING: unknown SP_API_MARKETPLACE_ID {marketplace_id!r}; "
+        "defaulting to US."
+    )
+    return Marketplaces.US
+
+
+def _build_client(
+    credentials: dict[str, str],
+    *,
+    on_progress: ProgressCallback = _NOOP,
+) -> ReportsV2:
+    marketplace = _marketplace_for_id(
+        credentials.get("SP_API_MARKETPLACE_ID", ""),
+        on_progress=on_progress,
+    )
     return ReportsV2(
         refresh_token=credentials["SP_API_REFRESH_TOKEN"],
         lwa_app_id=credentials["SP_API_LWA_APP_ID"],
@@ -30,7 +58,7 @@ def _build_client(credentials: dict[str, str]) -> ReportsV2:
         aws_access_key=credentials["SP_API_AWS_ACCESS_KEY"],
         aws_secret_key=credentials["SP_API_AWS_SECRET_KEY"],
         role_arn=credentials["SP_API_ROLE_ARN"],
-        marketplace=Marketplaces.US,
+        marketplace=marketplace,
     )
 
 
@@ -49,7 +77,7 @@ def fetch_report(
 
     start_date, end_date = parse_period(period_str)
     credentials = load_credentials()
-    client = _build_client(credentials)
+    client = _build_client(credentials, on_progress=on_progress)
 
     on_progress(f"Requesting report for {period_str} ({start_date} to {end_date})...")
     response = client.create_report(
@@ -112,6 +140,11 @@ def fetch_report(
     df = load_sp_api_tsv(raw_path)
     df.to_csv(cache_path, index=False)
     raw_path.unlink()
+    if len(df) == 0:
+        on_progress(
+            f"WARNING: SP-API report for {period_str} contained 0 order lines. "
+            "Verify the date range and marketplace before filing."
+        )
     on_progress(f"Report saved to {cache_path} ({len(df)} order lines)")
 
     return cache_path

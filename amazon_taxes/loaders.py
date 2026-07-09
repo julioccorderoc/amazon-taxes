@@ -32,6 +32,27 @@ def _warn_unmatched_states(unmatched: dict[str, int], context: str) -> None:
         )
 
 
+def _clean_numeric_strings(series: pd.Series) -> pd.Series:
+    """Strip common US spreadsheet money formatting so real values parse.
+
+    Handles currency symbols, thousands separators, and accounting-style
+    negatives — e.g. '$1,234.56' -> '1234.56', '(20.00)' -> '-20.00'. Only
+    touches string/object columns; already-numeric columns pass through. Values
+    that are still non-numeric afterward remain unparseable and get flagged by
+    coerce_numeric (they are not silently accepted).
+    """
+    if not (series.dtype == object or pd.api.types.is_string_dtype(series)):
+        return series
+
+    text = series.astype("string").str.strip()
+    # Accounting negatives: (123.45) -> -123.45
+    text = text.str.replace(r"^\((.*)\)$", r"-\1", regex=True)
+    # Drop currency symbols, thousands separators, and internal spaces.
+    text = text.str.replace(r"[$,\s]", "", regex=True)
+    # Preserve original missingness (astype("string") keeps <NA>).
+    return text
+
+
 def coerce_numeric(
     df: pd.DataFrame,
     column: str,
@@ -45,7 +66,7 @@ def coerce_numeric(
     Empty/blank values are treated as legitimate zeros (common in Amazon CSVs).
     """
     original = df[column].copy()
-    df[column] = pd.to_numeric(df[column], errors="coerce")
+    df[column] = pd.to_numeric(_clean_numeric_strings(df[column]), errors="coerce")
 
     # Find values that became NaN but weren't originally empty/NaN
     was_present = original.notna() & (original.astype(str).str.strip() != "")
@@ -91,8 +112,17 @@ def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     df = df.dropna(subset=["Order_ID"])
     df = df[df["Order_ID"].astype(str).str.strip() != ""]
 
-    # Keep only State-level jurisdiction rows (sub-state rows lack tax totals)
-    df = df[df["Jurisdiction_Level"] == "State"].copy()
+    # Keep only State-level jurisdiction rows (sub-state rows lack tax totals).
+    # Match case/whitespace-insensitively so a label change doesn't silently
+    # drop everything.
+    jurisdiction = df["Jurisdiction_Level"].astype("string").str.strip().str.casefold()
+    df = df[jurisdiction == "state"].copy()
+    if df.empty:
+        raise ValueError(
+            "No State-level rows found (Jurisdiction_Level). The report format "
+            "may have changed — refusing to emit an empty report instead of "
+            "silently reporting $0."
+        )
 
     # Canonicalize state values BEFORE grouping/filtering so messy labels
     # ("Ohio", "oh", "North Carolina") aren't silently dropped downstream.

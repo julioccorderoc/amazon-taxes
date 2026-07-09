@@ -112,6 +112,11 @@ class TaxPipeline:
             df = load_and_normalize(Path(source))
             df.to_csv(cache_path, index=False)
 
+        if len(df) == 0:
+            self._on_progress(
+                f"WARNING: report normalized to 0 order lines for {period}. "
+                "Nothing to file — the source may be empty or the wrong format."
+            )
         self._on_progress(f"Saved {len(df)} order lines to {cache_path}")
         return cache_path
 
