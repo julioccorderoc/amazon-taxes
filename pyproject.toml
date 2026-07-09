@@ -3,7 +3,7 @@ name = "amazon-taxes"
 version = "0.1.0"
 description = "Internal CLI tool replacing TaxJar — pulls Amazon SP-API tax data, generates $0-return filing worksheets"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.11"
 dependencies = [
     "click>=8.1",
     "pandas>=2.2",

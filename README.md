@@ -43,12 +43,26 @@ The skill handles CSV parsing, normalization, per-state aggregation, and output 
 
 ## CLI
 
+Requires Python 3.11+. With [uv](https://docs.astral.sh/uv/):
+
 ```bash
 uv sync
 uv run amazon-taxes import report.csv --period Q1-2026
 uv run amazon-taxes report --states WA,NC --period Q1-2026
 uv run pytest
 ```
+
+Without uv (any environment with Python 3.11+ already installed):
+
+```bash
+python -m venv .venv && . .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e .
+amazon-taxes import report.csv --period Q1-2026
+amazon-taxes report --states WA,NC --period Q1-2026
+```
+
+> The `.venv/` directory is platform-specific and gitignored — never commit it.
+> A fresh clone builds its own on any Python 3.11+ host.
 
 ## Docs
 

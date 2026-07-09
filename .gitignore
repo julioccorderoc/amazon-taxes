@@ -22,3 +22,5 @@ input/
 ACTIVE-PLAN.md
 ERRORS.md
 MEMORY.md
+# Coverage artifacts
+.coverage
