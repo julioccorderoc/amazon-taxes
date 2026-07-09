@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 
 import click
@@ -9,6 +10,20 @@ import click
 from amazon_taxes import api, config, output
 from amazon_taxes.models import parse_period
 from amazon_taxes.pipeline import TaxPipeline
+
+
+def _configure_logging() -> None:
+    """Make loader warnings (unparseable numbers, unrecognized states) visible.
+
+    Without this, warnings rely on Python's last-resort handler and are easy to
+    miss. Route them to stderr with a clear prefix so data-quality issues in a
+    tax report are never silent.
+    """
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(levelname)s: %(message)s",
+        stream=sys.stderr,
+    )
 
 
 def _validate_period(
@@ -25,16 +40,18 @@ def _validate_period(
 @click.group()
 def app() -> None:
     """amazon-taxes: Amazon sales tax report processor."""
+    _configure_logging()
 
 
 @app.command(name="import")
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--period", "-p", required=True, callback=_validate_period,
               expose_value=True, help="Time period: Q1-2026, H1-2026, 2026-03, or 2026")
-def import_cmd(file: str, period: str) -> None:
+@click.option("--force", is_flag=True, help="Re-normalize even if cached data exists")
+def import_cmd(file: str, period: str, force: bool) -> None:
     """Import and normalize an Amazon tax report file."""
     pipeline = TaxPipeline(on_progress=click.echo)
-    path = pipeline.ingest(file, period)
+    path = pipeline.ingest(file, period, force=force)
     click.echo(f"Saved to {path}")
 
 
@@ -75,6 +92,11 @@ def report(
 
     content = result.as_csv() if output_format == "csv" else result.as_table()
     output.write_output(content, output_path)
+
+    # Surface row-count reconciliation and any warnings on stderr so silent
+    # data loss becomes visible without polluting the report on stdout.
+    if result.reconciliation is not None:
+        click.echo(result.reconciliation.summary(), err=True)
 
 
 @app.command()

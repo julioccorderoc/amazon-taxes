@@ -16,8 +16,20 @@ from pathlib import Path
 import pandas as pd
 
 from amazon_taxes.schema import Col, NORMALIZED_COLUMNS
+from amazon_taxes.states import normalize_state_series
 
 logger = logging.getLogger(__name__)
+
+
+def _warn_unmatched_states(unmatched: dict[str, int], context: str) -> None:
+    """Surface state values that aren't recognized US codes (never drop silently)."""
+    if unmatched:
+        summary = ", ".join(f"{v!r}×{n}" for v, n in sorted(unmatched.items()))
+        logger.warning(
+            "[%s] %d row(s) have a Ship_To_State that is not a recognized US "
+            "state/territory and will not match any --states filter: %s",
+            context, sum(unmatched.values()), summary,
+        )
 
 
 def coerce_numeric(
@@ -82,6 +94,15 @@ def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     # Keep only State-level jurisdiction rows (sub-state rows lack tax totals)
     df = df[df["Jurisdiction_Level"] == "State"].copy()
 
+    # Canonicalize state values BEFORE grouping/filtering so messy labels
+    # ("Ohio", "oh", "North Carolina") aren't silently dropped downstream.
+    df["Ship_To_State"], unmatched = normalize_state_series(df["Ship_To_State"])
+    _warn_unmatched_states(unmatched, "manual_csv")
+
+    # A blank Tax_Collection_Model is a real value (seller-collected orders).
+    # Fill it so the groupby key isn't NaN — otherwise the row is dropped.
+    df["Tax_Collection_Model"] = df["Tax_Collection_Model"].fillna("")
+
     # Coerce numeric columns (warns on unparseable non-empty values)
     for col in ("TaxExclusive_Selling_Price", "Total_Tax_Collected_By_Amazon"):
         coerce_numeric(df, col, context="manual_csv")
@@ -98,6 +119,7 @@ def load_manual_csv(csv_path: Path) -> pd.DataFrame:
     grouped = df.groupby(
         ["Order_ID", "Order_Date", "Ship_To_State", "Tax_Collection_Model"],
         as_index=False,
+        dropna=False,  # never silently drop a row for a blank group key
     ).agg(
         gross_sales=("_net_selling", "sum"),
         tax_collected_marketplace=("Total_Tax_Collected_By_Amazon", "sum"),
@@ -121,6 +143,16 @@ def load_sp_api_tsv(tsv_path: Path) -> pd.DataFrame:
     """Normalize an SP-API GET_FLAT_FILE_SALES_TAX_DATA TSV."""
     df = pd.read_csv(tsv_path, sep="\t")
 
+    # Fail loud on a missing money column rather than silently reporting $0.
+    # (shipping-price is genuinely optional and defaults to 0.)
+    required = ("item-price", "marketplace-facilitator-tax")
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        raise ValueError(
+            f"SP-API report {tsv_path.name} is missing required column(s): "
+            f"{', '.join(missing)}. Refusing to report — totals would be wrong."
+        )
+
     df["order-date"] = pd.to_datetime(df["order-date"]).dt.normalize()
 
     for col in ("item-price", "shipping-price", "marketplace-facilitator-tax"):
@@ -131,10 +163,13 @@ def load_sp_api_tsv(tsv_path: Path) -> pd.DataFrame:
     shipping_price = df.get("shipping-price", pd.Series(0.0, index=df.index))
     mf_tax = df.get("marketplace-facilitator-tax", pd.Series(0.0, index=df.index))
 
+    ship_to_state, unmatched = normalize_state_series(df["ship-to-state"])
+    _warn_unmatched_states(unmatched, "sp_api_tsv")
+
     result = pd.DataFrame({
         Col.ORDER_ID: df["order-id"],
         Col.ORDER_DATE: df["order-date"],
-        Col.SHIP_TO_STATE: df["ship-to-state"],
+        Col.SHIP_TO_STATE: ship_to_state,
         Col.GROSS_SALES: item_price + shipping_price,
         Col.TAX_COLLECTED_MF: mf_tax,
         Col.TAX_COLLECTION_MODEL: df.get(

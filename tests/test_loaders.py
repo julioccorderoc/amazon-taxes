@@ -137,6 +137,32 @@ class TestLoadSpApiTsvEdgeCases:
         assert abs(df.iloc[0]["gross_sales"] - 75.0) < 0.01
 
 
+class TestSpApiRequiredMoneyColumns:
+    """A missing money column must fail loudly, not silently zero the filing."""
+
+    def test_missing_item_price_raises(self, tmp_path: Path) -> None:
+        tsv = (
+            "order-id\torder-date\tship-to-state\t"
+            "marketplace-facilitator-tax\ttax-collection-model\n"
+            "ORD-1\t2026-03-01\tWA\t7.50\tMarketplaceFacilitator\n"
+        )
+        f = tmp_path / "no_item_price.tsv"
+        f.write_text(tsv)
+        with pytest.raises(ValueError, match="item-price"):
+            load_sp_api_tsv(f)
+
+    def test_missing_marketplace_facilitator_tax_raises(self, tmp_path: Path) -> None:
+        tsv = (
+            "order-id\torder-date\tship-to-state\t"
+            "item-price\ttax-collection-model\n"
+            "ORD-1\t2026-03-01\tWA\t75.00\tMarketplaceFacilitator\n"
+        )
+        f = tmp_path / "no_mf_tax.tsv"
+        f.write_text(tsv)
+        with pytest.raises(ValueError, match="marketplace-facilitator-tax"):
+            load_sp_api_tsv(f)
+
+
 class TestLoadAndNormalize:
     def test_auto_detects_csv(self, sample_csv_path: Path) -> None:
         df = load_and_normalize(sample_csv_path)
@@ -147,6 +173,64 @@ class TestLoadAndNormalize:
         df = load_and_normalize(sample_tsv_path)
         assert list(df.columns) == NORMALIZED_COLUMNS
         assert len(df) == 20
+
+
+class TestStateNormalizationOnIngest:
+    """Regression: messy Ship_To_State values must be canonicalized at load time
+    so they are not silently dropped by the report's exact-match state filter."""
+
+    _HEADER = (
+        "Order_ID,Order_Date,Ship_To_State,Jurisdiction_Level,"
+        "Tax_Collection_Model,TaxExclusive_Selling_Price,Total_Tax_Collected_By_Amazon\n"
+    )
+
+    def _write(self, tmp_path: Path, rows: str) -> Path:
+        f = tmp_path / "messy.csv"
+        f.write_text(self._HEADER + rows)
+        return f
+
+    def test_full_names_and_casing_collapse_to_one_code(self, tmp_path: Path) -> None:
+        rows = (
+            "ORD-1,2026-03-01+00:00,Ohio,State,MarketplaceFacilitator,100.00,7.00\n"
+            "ORD-2,2026-03-01+00:00,OH,State,MarketplaceFacilitator,50.00,3.00\n"
+            "ORD-3,2026-03-01+00:00,ohio,State,MarketplaceFacilitator,25.00,2.00\n"
+        )
+        df = load_manual_csv(self._write(tmp_path, rows))
+        oh = df[df["ship_to_state"] == "OH"]
+        assert len(oh) == 3  # all three orders survive under the canonical code
+        assert abs(oh["gross_sales"].sum() - 175.00) < 0.01
+        assert abs(oh["tax_collected_marketplace"].sum() - 12.00) < 0.01
+        # No stray non-canonical state labels leaked into the normalized output.
+        assert set(df["ship_to_state"]) == {"OH"}
+
+    def test_sp_api_state_normalized(self, tmp_path: Path) -> None:
+        tsv = (
+            "order-id\torder-date\tship-to-state\titem-price\t"
+            "marketplace-facilitator-tax\ttax-collection-model\n"
+            "ORD-1\t2026-03-01\tWashington\t75.00\t7.50\tMarketplaceFacilitator\n"
+        )
+        f = tmp_path / "sp.tsv"
+        f.write_text(tsv)
+        df = load_sp_api_tsv(f)
+        assert df.iloc[0]["ship_to_state"] == "WA"
+
+
+class TestBlankKeyRowsNotDropped:
+    """Regression: groupby(dropna=True) silently deleted orders with a blank
+    Tax_Collection_Model (seller-collected) or blank Ship_To_State."""
+
+    def test_blank_tax_collection_model_row_survives(self, tmp_path: Path) -> None:
+        csv_content = (
+            "Order_ID,Order_Date,Ship_To_State,Jurisdiction_Level,"
+            "Tax_Collection_Model,TaxExclusive_Selling_Price,Total_Tax_Collected_By_Amazon\n"
+            "ORD-1,2026-03-01+00:00,NC,State,,100.00,7.25\n"  # blank model = seller-collected
+        )
+        f = tmp_path / "blank_model.csv"
+        f.write_text(csv_content)
+        df = load_manual_csv(f)
+        nc = df[df["ship_to_state"] == "NC"]
+        assert len(nc) == 1  # was 0 — the whole order used to vanish
+        assert abs(nc.iloc[0]["gross_sales"] - 100.00) < 0.01
 
 
 class TestCoerceNumeric:

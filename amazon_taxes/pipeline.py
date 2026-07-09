@@ -13,7 +13,7 @@ from typing import Protocol
 
 import pandas as pd
 
-from amazon_taxes.aggregator import build_report
+from amazon_taxes.aggregator import Reconciliation, build_report
 from amazon_taxes.loaders import load_and_normalize
 from amazon_taxes.models import parse_period
 from amazon_taxes.output import format_csv, format_table
@@ -38,6 +38,7 @@ class TaxReport:
     data: pd.DataFrame
     period: str
     states: list[str] = field(default_factory=list)
+    reconciliation: Reconciliation | None = None
 
     def as_table(self) -> str:
         return format_table(self.data, self.period)
@@ -125,5 +126,5 @@ class TaxPipeline:
             raise FileNotFoundError(
                 f"No cached data for {period}. Call ingest() first."
             )
-        df = build_report(cache_path, period, states)
-        return TaxReport(data=df, period=period, states=states)
+        df, recon = build_report(cache_path, period, states)
+        return TaxReport(data=df, period=period, states=states, reconciliation=recon)

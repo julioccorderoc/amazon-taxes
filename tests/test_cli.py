@@ -66,6 +66,50 @@ class TestReportCommand:
         assert result.exit_code != 0
 
 
+class TestImportForce:
+    def test_import_reuses_cache_without_force(self, tmp_path: Path, monkeypatch: object) -> None:
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
+        runner = CliRunner()
+        runner.invoke(app, ["import", str(fixture), "--period", "Q1-2026"])
+        result = runner.invoke(app, ["import", str(fixture), "--period", "Q1-2026"])
+        assert result.exit_code == 0
+        assert "cached" in result.output.lower()  # stale cache reused
+
+    def test_import_force_renormalizes(self, tmp_path: Path, monkeypatch: object) -> None:
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
+        runner = CliRunner()
+        runner.invoke(app, ["import", str(fixture), "--period", "Q1-2026"])
+        result = runner.invoke(app, ["import", str(fixture), "--period", "Q1-2026", "--force"])
+        assert result.exit_code == 0
+        assert "Saved" in result.output  # re-normalized, not cache-reused
+
+
+class TestReportReconciliation:
+    def _seed(self, tmp_path: Path) -> CliRunner:
+        fixture = Path(__file__).parent / "fixtures" / "sample_tax_report.tsv"
+        runner = CliRunner()
+        runner.invoke(app, ["import", str(fixture), "--period", "Q1-2026"])
+        return runner
+
+    def test_prints_reconciliation_to_stderr(self, tmp_path: Path, monkeypatch: object) -> None:
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        runner = self._seed(tmp_path)
+        result = runner.invoke(app, ["report", "--states", "WA", "--period", "Q1-2026"])
+        assert result.exit_code == 0
+        assert "Rows read" in result.stderr
+
+    def test_zero_match_state_shown_and_warned(self, tmp_path: Path, monkeypatch: object) -> None:
+        monkeypatch.chdir(tmp_path)  # type: ignore[attr-defined]
+        runner = self._seed(tmp_path)
+        # FL has no rows in the fixture — a genuine zero-match state.
+        result = runner.invoke(app, ["report", "--states", "WA,FL", "--period", "Q1-2026"])
+        assert result.exit_code == 0
+        assert "FL" in result.output  # explicit $0.00 row, not silently absent
+        assert "FL" in result.stderr and "ZERO" in result.stderr.upper()
+
+
 class TestPullCommand:
     def test_pull_requires_period(self) -> None:
         runner = CliRunner()
